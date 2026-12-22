@@ -30,7 +30,7 @@ A clean, modular, beginner-to-intermediate PyTorch implementation of **Efficient
 **"Efficient Neural Architecture Search via Parameter Sharing"** (*ICML 2018*) resolves the main computational bottleneck of standard Neural Architecture Search (NAS) — training every sampled child model from scratch to convergence only to discard all of its trained weights.
 
 ### Why ENAS?
-- **>1,000× Reduction in GPU-Hours:** Standard NAS requires 450–800 GPUs for days (32,400–500,000+ GPU-hours). By forcing all child models to share parameters $\omega$ inside a single **Directed Acyclic Graph (DAG)** supergraph, ENAS finishes search on a **single Nvidia GTX 1080Ti GPU in under 16 hours**.
+- **>1,000× Reduction in GPU-Hours:** Standard NAS requires 450–800 GPUs for days (32,400–500,000+ GPU-hours). By forcing all child models to share parameters `ω` inside a single **Directed Acyclic Graph (DAG)** supergraph, ENAS finishes search on a **single Nvidia GTX 1080Ti GPU in under 16 hours**.
 - **Flexible Across Domains & Search Spaces:** Supports **RNN cells** for language modeling (Penn Treebank), **Macro CNNs** searching entire networks, and **Micro CNNs** searching repeatable Convolutional & Reduction cells (CIFAR-10).
 - **Strong Empirical Results:**
   - **Penn Treebank:** Discovers an RNN cell achieving **55.8 test perplexity** (~10h search, 24M params), outperforming standard NAS (62.4) without post-training processing.
@@ -65,33 +65,55 @@ The original PDF is included at [`paper/article.pdf`](paper/article.pdf), along 
 
 ### Core Equations Implemented
 
-1. **Shared-Weight Monte Carlo Gradient with $M = 1$ (Section 2.2, Eq. 1):**
-   $$\nabla_\omega \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\mathcal{L}(\mathbf{m}; \omega)] \approx \frac{1}{M}\sum_{i=1}^{M}\nabla_\omega \mathcal{L}(\mathbf{m}_i, \omega)$$
+**1. Shared-Weight Monte Carlo Gradient with `M = 1` (Section 2.2, Eq. 1):**
 
-2. **Controller Policy Gradient via REINFORCE + Moving Average Baseline (Section 2.2):**
-   $$\nabla_\theta \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\tilde{\mathcal{R}}] = \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}\Big[(\tilde{\mathcal{R}} - b)\,\nabla_\theta \log \pi(\mathbf{m}; \theta)\Big]$$
+```math
+\nabla_{\omega} \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\mathcal{L}(\mathbf{m}; \omega)] \approx \frac{1}{M} \sum_{i=1}^{M} \nabla_{\omega} \mathcal{L}(\mathbf{m}_{i}, \omega)
+```
 
-3. **Controller Logit Shaping (Section 3.1 & 3.2):**
-   $$\text{logits}_{\text{shaped}} = C \cdot \tanh\!\left(\frac{\text{logits}}{T}\right), \quad C = 2.5,\; T = 5.0$$
+**2. Controller Policy Gradient via REINFORCE + Moving Average Baseline (Section 2.2):**
 
-4. **RNN Cell Highway Connections (Appendix A, Eq. 2–5):**
-   $$\mathbf{c}_\ell^{(t)} = \text{sigmoid}\!\left(\mathbf{h}_{j_\ell}^{(t)} \cdot \mathbf{W}_{\ell, j_\ell}^{(\mathbf{c})}\right), \quad \mathbf{h}_\ell^{(t)} = \mathbf{c}_\ell^{(t)} \otimes f_\ell\!\left(\mathbf{h}_{j_\ell}^{(t)} \cdot \mathbf{W}_{\ell, j_\ell}^{(\mathbf{h})}\right) + \left(1 - \mathbf{c}_\ell^{(t)}\right) \otimes \mathbf{h}_{j_\ell}^{(t)}$$
+```math
+\nabla_{\theta} \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\tilde{\mathcal{R}}] = \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}\Big[(\tilde{\mathcal{R}} - b)\,\nabla_{\theta} \log \pi(\mathbf{m}; \theta)\Big]
+```
 
-5. **Macro CNN Skip-Connection Sparsity Penalty (Section 3.2):**
-   $$D_{\text{KL}}(p \,\|\, \rho) = p \ln\frac{p}{\rho} + (1 - p)\ln\frac{1 - p}{1 - \rho}, \quad \rho = 0.4,\; \lambda_{\text{KL}} = 0.8$$
+**3. Controller Logit Shaping (Section 3.1 & 3.2):**
 
-6. **Cosine Annealing LR with Warm Restarts (SGDR, Section 3.2):**
-   $$\eta_t = l_{\min} + \frac{1}{2}(l_{\max} - l_{\min})\left(1 + \cos\!\left(\frac{\pi \cdot t}{T_i}\right)\right), \quad T_0 = 10,\; T_{\text{mul}} = 2 \;\; (\text{5 cycles} = 310\text{ epochs})$$
+```math
+\text{logits}_{\text{shaped}} = C \cdot \tanh\left(\frac{\text{logits}}{T}\right), \quad C = 2.5, \quad T = 5.0
+```
+
+**4. RNN Cell Highway Connections (Appendix A, Eq. 2–5):**
+
+```math
+\mathbf{c}_{\ell}^{(t)} = \text{sigmoid}\left(\mathbf{h}_{j_{\ell}}^{(t)} \cdot \mathbf{W}_{\ell, j_{\ell}}^{(\mathbf{c})}\right)
+```
+
+```math
+\mathbf{h}_{\ell}^{(t)} = \mathbf{c}_{\ell}^{(t)} \otimes f_{\ell}\left(\mathbf{h}_{j_{\ell}}^{(t)} \cdot \mathbf{W}_{\ell, j_{\ell}}^{(\mathbf{h})}\right) + \left(1 - \mathbf{c}_{\ell}^{(t)}\right) \otimes \mathbf{h}_{j_{\ell}}^{(t)}
+```
+
+**5. Macro CNN Skip-Connection Sparsity Penalty (Section 3.2):**
+
+```math
+D_{\text{KL}}(p \,\Vert\, \rho) = p \ln\frac{p}{\rho} + (1 - p)\ln\frac{1 - p}{1 - \rho}, \quad \rho = 0.4, \quad \lambda_{\text{KL}} = 0.8
+```
+
+**6. Cosine Annealing LR with Warm Restarts (SGDR, Section 3.2):**
+
+```math
+\eta_{t} = l_{\min} + \frac{1}{2}(l_{\max} - l_{\min})\left(1 + \cos\left(\frac{\pi \cdot t}{T_{i}}\right)\right), \quad T_{0} = 10, \quad T_{\text{mul}} = 2 \quad (5\text{ cycles} = 310\text{ epochs})
+```
 
 ### Paper Hyperparameters & Reported Benchmarks
 
 | Hyperparameter / Result | Penn Treebank (RNN Cell) | CIFAR-10 (Macro / Micro CNN) | Paper Section |
 | :--- | :--- | :--- | :---: |
-| Search space size | $N = 12$, 4 ops ($\approx 10^{15}$) | Macro $L = 12$ ($1.6\times 10^{29}$) / Micro $B = 7$ ($1.3\times 10^{11}$) | Sec. 2.1, 2.3, 2.4 |
+| Search space size | `N = 12`, 4 ops (≈ 10¹⁵) | Macro `L = 12` (1.6 × 10²⁹) / Micro `B = 7` (1.3 × 10¹¹) | Sec. 2.1, 2.3, 2.4 |
 | Controller LSTM | `100` hidden units, uniform `[-0.1, 0.1]` | `100` hidden units, uniform `[-0.1, 0.1]` | Sec. 2.2, 3.2, App. A |
-| Controller optimizer | Adam `lr = 0.00035`, $T = 5.0, C = 2.5$ | Adam `lr = 0.00035`, $T = 5.0, C = 2.5$ | Sec. 3.1, 3.2 |
-| Entropy / KL weight | Entropy `0.0001` | Entropy `0.1`; Macro KL `0.8` ($\rho = 0.4$) | Sec. 3.1, 3.2 |
-| Shared $\omega$ optimizer | SGD `lr = 20.0`, clip `0.25`, $\ell_2 = 10^{-7}$ | Nesterov SGD, SGDR `0.05 → 0.001`, $\ell_2 = 10^{-4}$ | Sec. 3.1, 3.2 |
+| Controller optimizer | Adam `lr = 0.00035`, `T = 5.0, C = 2.5` | Adam `lr = 0.00035`, `T = 5.0, C = 2.5` | Sec. 3.1, 3.2 |
+| Entropy / KL weight | Entropy `0.0001` | Entropy `0.1`; Macro KL `0.8` (`ρ = 0.4`) | Sec. 3.1, 3.2 |
+| Shared `ω` optimizer | SGD `lr = 20.0`, clip `0.25`, `L2 = 1e-7` | Nesterov SGD, SGDR `0.05 → 0.001`, `L2 = 1e-4` | Sec. 3.1, 3.2 |
 | Search cost (1× GTX 1080Ti) | `150` epochs (~10 hours) | `310` epochs (~7h Macro / ~11.5h Micro) | Sec. 3.1, 3.2, Table 2 |
 | Reported test performance | **55.8 PPL** (`24M` params) | Macro **3.87%** / Micro + CutOut **2.89%** (`4.6M`) | Table 1, Table 2 |
 
@@ -151,8 +173,8 @@ Each notebook builds bottom-up from first principles:
 | 2 | [Lecture 2](notebook/Lecture_2_ENAS_RNN_Cell_and_Highway_Connections.ipynb) | ENAS RNN Cell & Highway Connections | Sec. 2.1, 3.1, App. A | `src/rnn_cell.py` |
 | 3 | [Lecture 3](notebook/Lecture_3_Autoregressive_LSTM_Controller.ipynb) | Autoregressive LSTM Controller (`T=5.0, C=2.5`) | Sec. 2.2, 3.1, 3.2 | `src/controller.py` |
 | 4 | [Lecture 4](notebook/Lecture_4_REINFORCE_and_Moving_Average_Baseline.ipynb) | REINFORCE & Moving Average Baseline | Sec. 2.2, 3.1, 3.2 | `src/trainer.py` |
-| 5 | [Lecture 5](notebook/Lecture_5_Alternating_Training_and_Deriving_Architectures.ipynb) | Alternating 2-Phase Training ($\omega$ vs $\theta$) & Derivation | Sec. 2.2, Eq. 1 | `src/trainer.py` |
-| 6 | [Lecture 6](notebook/Lecture_6_Macro_CNN_and_Stochastic_Skip_Connections.ipynb) | Macro CNN & Stochastic Skip Connections (`KL` $\rho=0.4$) | Sec. 2.3, 3.2, App. B | `src/cnn_macro.py` |
+| 5 | [Lecture 5](notebook/Lecture_5_Alternating_Training_and_Deriving_Architectures.ipynb) | Alternating 2-Phase Training (`ω` vs `θ`) & Derivation | Sec. 2.2, Eq. 1 | `src/trainer.py` |
+| 6 | [Lecture 6](notebook/Lecture_6_Macro_CNN_and_Stochastic_Skip_Connections.ipynb) | Macro CNN & Stochastic Skip Connections (KL `ρ = 0.4`) | Sec. 2.3, 3.2, App. B | `src/cnn_macro.py` |
 | 7 | [Lecture 7](notebook/Lecture_7_Micro_Search_Space_Conv_and_Reduction_Cell.ipynb) | Micro Search Space: Conv Cell & Reduction Cell | Sec. 2.4, App. B, Fig. 5 | `src/cnn_micro.py` |
 | 8 | [Lecture 8](notebook/Lecture_8_Complete_ENAS_CNN_and_Cosine_LR.ipynb) | Complete 3-Block Micro CNN, Global Avg Pool & Cosine LR | Sec. 2.4, 3.2, Fig. 4 | `src/cnn_micro.py` |
 | 9 | [Lecture 9](notebook/Lecture_9_Ablation_Study_and_ENAS_vs_SMASH.ipynb) | Ablation Study, Local Optima & ENAS vs. SMASH Low-Rank Proof | Sec. 3.1–3.3, 4 | — |
@@ -163,19 +185,19 @@ Each notebook builds bottom-up from first principles:
 ## Source Code Modules (`src/`)
 
 - **[`src/rnn_cell.py`](src/rnn_cell.py)**:
-  - `ENASRNNCell`: Shared-weight $N$-node DAG recurrent cell with highway gates (`Eq. 2–5`), loose-end averaging, and optional search-phase `BatchNorm1d`.
+  - `ENASRNNCell`: Shared-weight `N`-node DAG recurrent cell with highway gates (`Eq. 2–5`), loose-end averaging, and optional search-phase `BatchNorm1d`.
   - `ENASLanguageModel`: Wraps `ENASRNNCell` with word-embedding/softmax weight tying (Section 3.1) and Appendix A uniform initialization.
 - **[`src/cnn_macro.py`](src/cnn_macro.py)**:
   - `MacroENASLayer`: 6 shared operations in `ReLU → Conv → BN` order + stochastic skip-connection stabilization via `1×1 Conv + BN + ReLU` (Appendix B).
-  - `ENASMacroNetwork`: Full $L$-layer Macro CNN with pooling stages, Global Average Pooling, and He initialization.
+  - `ENASMacroNetwork`: Full `L`-layer Macro CNN with pooling stages, Global Average Pooling, and He initialization.
 - **[`src/cnn_micro.py`](src/cnn_micro.py)**:
   - `DoubleSepConv` & `FactorizedReduce`: Double depthwise-separable convolutions (Appendix B) and stride-2 factorized reduction.
-  - `ENASMicroCell` & `ENASMicroNetwork`: $B$-node Normal/Reduction cells stacked across 3 blocks (Figure 4) with Global Average Pooling and He initialization.
+  - `ENASMicroCell` & `ENASMicroNetwork`: `B`-node Normal/Reduction cells stacked across 3 blocks (Figure 4) with Global Average Pooling and He initialization.
 - **[`src/controller.py`](src/controller.py)**:
-  - `ENASRNNController`, `ENASMacroController` (including skip KL divergence w.r.t. $\rho = 0.4$), and `ENASMicroController` (conditioned Reduction Cell sampling over $2(B - 2)$ blocks).
+  - `ENASRNNController`, `ENASMacroController` (including skip KL divergence w.r.t. `ρ = 0.4`), and `ENASMicroController` (conditioned Reduction Cell sampling over `2(B - 2)` blocks).
 - **[`src/trainer.py`](src/trainer.py)**:
   - `ControllerTrainer`: REINFORCE + exponential moving average baseline + entropy bonus + optional KL sparsity penalty.
-  - `ENASSearcher`: Alternating Phase 1 (train $\omega$ with $M = 1$) & Phase 2 (train $\theta$ on validation minibatches), plus `derive_architecture`.
+  - `ENASSearcher`: Alternating Phase 1 (train `ω` with `M = 1`) & Phase 2 (train `θ` on validation minibatches), plus `derive_architecture`.
 - **[`src/train_demo.py`](src/train_demo.py)**:
   - `run_rnn_enas_demo` & `run_micro_cnn_enas_demo`: Self-contained CPU-friendly demos running full search, architecture derivation, and re-training from scratch.
 

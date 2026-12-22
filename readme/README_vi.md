@@ -8,7 +8,7 @@
 
 [English](../README.md) | **Tiếng Việt** | [中文](README_cn.md)
 
-Repository này cung cấp bản cài đặt **Efficient Neural Architecture Search (ENAS)** từ đầu bằng PyTorch (sạch, module hóa, dễ đọc cho mức độ beginner $\rightarrow$ intermediate) dựa sát theo bài báo **["Efficient Neural Architecture Search via Parameter Sharing"](../paper/article.pdf)** (Hieu Pham, Melody Y. Guan, Barret Zoph, Quoc V. Le, Jeff Dean — *ICML 2018*), đi kèm **10 bài giảng Jupyter Notebook từng bước** xây dựng mọi thành phần từ gốc.
+Repository này cung cấp bản cài đặt **Efficient Neural Architecture Search (ENAS)** từ đầu bằng PyTorch (sạch, module hóa, dễ đọc cho mức độ beginner → intermediate) dựa sát theo bài báo **["Efficient Neural Architecture Search via Parameter Sharing"](../paper/article.pdf)** (Hieu Pham, Melody Y. Guan, Barret Zoph, Quoc V. Le, Jeff Dean — *ICML 2018*), đi kèm **10 bài giảng Jupyter Notebook từng bước** xây dựng mọi thành phần từ gốc.
 
 ---
 
@@ -30,7 +30,7 @@ Repository này cung cấp bản cài đặt **Efficient Neural Architecture Sea
 **"Efficient Neural Architecture Search via Parameter Sharing"** (*ICML 2018*) giải quyết nút thắt cổ chai tính toán lớn nhất của Neural Architecture Search (NAS) tiêu chuẩn — vốn phải train từng *child model* từ đầu đến hội tụ chỉ để đo độ chính xác rồi vứt bỏ toàn bộ trọng số đã học.
 
 ### Vì sao ENAS đột phá?
-- **Giảm hơn 1,000× số giờ GPU:** NAS truyền thống tốn 450–800 GPU chạy nhiều ngày (32,400–500,000+ GPU-hours). Bằng cách buộc tất cả *child models* chia sẻ trọng số $\omega$ trong **một đồ thị DAG Supergraph duy nhất**, ENAS hoàn thành tìm kiếm trên **1 GPU Nvidia GTX 1080Ti trong chưa đầy 16 giờ**.
+- **Giảm hơn 1,000× số giờ GPU:** NAS truyền thống tốn 450–800 GPU chạy nhiều ngày (32,400–500,000+ GPU-hours). Bằng cách buộc tất cả *child models* chia sẻ trọng số `ω` trong **một đồ thị DAG Supergraph duy nhất**, ENAS hoàn thành tìm kiếm trên **1 GPU Nvidia GTX 1080Ti trong chưa đầy 16 giờ**.
 - **Linh hoạt trên nhiều miền & không gian tìm kiếm:** Áp dụng tốt cho **RNN cells** (Penn Treebank), **Macro CNN** (tìm toàn mạng) và **Micro CNN** (tìm cặp Convolutional Cell & Reduction Cell trên CIFAR-10).
 - **Kết quả thực nghiệm mạnh mẽ:**
   - **Penn Treebank:** Tìm được RNN cell đạt **55.8 test perplexity** (~10 giờ search, 24M tham số), vượt xa NAS chuẩn (`62.4`) mà không dùng hậu xử lý.
@@ -65,33 +65,55 @@ File PDF gốc nằm tại [`paper/article.pdf`](../paper/article.pdf), cùng to
 
 ### Các công thức cốt lõi đã cài đặt
 
-1. **Ước lượng Monte Carlo gradient trọng số chia sẻ với $M = 1$ (Mục 2.2, Eq. 1):**
-   $$\nabla_\omega \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\mathcal{L}(\mathbf{m}; \omega)] \approx \frac{1}{M}\sum_{i=1}^{M}\nabla_\omega \mathcal{L}(\mathbf{m}_i, \omega)$$
+**1. Ước lượng Monte Carlo gradient trọng số chia sẻ với `M = 1` (Mục 2.2, Eq. 1):**
 
-2. **Huấn luyện Controller bằng REINFORCE + Moving Average Baseline (Mục 2.2):**
-   $$\nabla_\theta \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\tilde{\mathcal{R}}] = \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}\Big[(\tilde{\mathcal{R}} - b)\,\nabla_\theta \log \pi(\mathbf{m}; \theta)\Big]$$
+```math
+\nabla_{\omega} \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\mathcal{L}(\mathbf{m}; \omega)] \approx \frac{1}{M} \sum_{i=1}^{M} \nabla_{\omega} \mathcal{L}(\mathbf{m}_{i}, \omega)
+```
 
-3. **Logit Shaping cho Controller (Mục 3.1 & 3.2):**
-   $$\text{logits}_{\text{shaped}} = C \cdot \tanh\!\left(\frac{\text{logits}}{T}\right), \quad C = 2.5,\; T = 5.0$$
+**2. Huấn luyện Controller bằng REINFORCE + Moving Average Baseline (Mục 2.2):**
 
-4. **Highway Connections trong RNN Cell (Appendix A, Eq. 2–5):**
-   $$\mathbf{c}_\ell^{(t)} = \text{sigmoid}\!\left(\mathbf{h}_{j_\ell}^{(t)} \cdot \mathbf{W}_{\ell, j_\ell}^{(\mathbf{c})}\right), \quad \mathbf{h}_\ell^{(t)} = \mathbf{c}_\ell^{(t)} \otimes f_\ell\!\left(\mathbf{h}_{j_\ell}^{(t)} \cdot \mathbf{W}_{\ell, j_\ell}^{(\mathbf{h})}\right) + \left(1 - \mathbf{c}_\ell^{(t)}\right) \otimes \mathbf{h}_{j_\ell}^{(t)}$$
+```math
+\nabla_{\theta} \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\tilde{\mathcal{R}}] = \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}\Big[(\tilde{\mathcal{R}} - b)\,\nabla_{\theta} \log \pi(\mathbf{m}; \theta)\Big]
+```
 
-5. **KL Divergence áp đặt độ thưa Skip Connections ở Macro CNN (Mục 3.2):**
-   $$D_{\text{KL}}(p \,\|\, \rho) = p \ln\frac{p}{\rho} + (1 - p)\ln\frac{1 - p}{1 - \rho}, \quad \rho = 0.4,\; \lambda_{\text{KL}} = 0.8$$
+**3. Logit Shaping cho Controller (Mục 3.1 & 3.2):**
 
-6. **Cosine Annealing LR với Warm Restarts (SGDR, Mục 3.2):**
-   $$\eta_t = l_{\min} + \frac{1}{2}(l_{\max} - l_{\min})\left(1 + \cos\!\left(\frac{\pi \cdot t}{T_i}\right)\right), \quad T_0 = 10,\; T_{\text{mul}} = 2 \;\; (\text{5 chu kỳ} = 310\text{ epochs})$$
+```math
+\text{logits}_{\text{shaped}} = C \cdot \tanh\left(\frac{\text{logits}}{T}\right), \quad C = 2.5, \quad T = 5.0
+```
+
+**4. Highway Connections trong RNN Cell (Appendix A, Eq. 2–5):**
+
+```math
+\mathbf{c}_{\ell}^{(t)} = \text{sigmoid}\left(\mathbf{h}_{j_{\ell}}^{(t)} \cdot \mathbf{W}_{\ell, j_{\ell}}^{(\mathbf{c})}\right)
+```
+
+```math
+\mathbf{h}_{\ell}^{(t)} = \mathbf{c}_{\ell}^{(t)} \otimes f_{\ell}\left(\mathbf{h}_{j_{\ell}}^{(t)} \cdot \mathbf{W}_{\ell, j_{\ell}}^{(\mathbf{h})}\right) + \left(1 - \mathbf{c}_{\ell}^{(t)}\right) \otimes \mathbf{h}_{j_{\ell}}^{(t)}
+```
+
+**5. KL Divergence áp đặt độ thưa Skip Connections ở Macro CNN (Mục 3.2):**
+
+```math
+D_{\text{KL}}(p \,\Vert\, \rho) = p \ln\frac{p}{\rho} + (1 - p)\ln\frac{1 - p}{1 - \rho}, \quad \rho = 0.4, \quad \lambda_{\text{KL}} = 0.8
+```
+
+**6. Cosine Annealing LR với Warm Restarts (SGDR, Mục 3.2):**
+
+```math
+\eta_{t} = l_{\min} + \frac{1}{2}(l_{\max} - l_{\min})\left(1 + \cos\left(\frac{\pi \cdot t}{T_{i}}\right)\right), \quad T_{0} = 10, \quad T_{\text{mul}} = 2 \quad (5\text{ chu kỳ} = 310\text{ epochs})
+```
 
 ### Bảng siêu tham số & kết quả thực nghiệm trong Paper
 
 | Siêu tham số / Kết quả | Penn Treebank (RNN Cell) | CIFAR-10 (Macro / Micro CNN) | Mục trong Paper |
 | :--- | :--- | :--- | :---: |
-| Quy mô search space | $N = 12$, 4 ops ($\approx 10^{15}$) | Macro $L = 12$ ($1.6\times 10^{29}$) / Micro $B = 7$ ($1.3\times 10^{11}$) | Sec. 2.1, 2.3, 2.4 |
+| Quy mô search space | `N = 12`, 4 ops (≈ 10¹⁵) | Macro `L = 12` (1.6 × 10²⁹) / Micro `B = 7` (1.3 × 10¹¹) | Sec. 2.1, 2.3, 2.4 |
 | Controller LSTM | `100` hidden units, uniform `[-0.1, 0.1]` | `100` hidden units, uniform `[-0.1, 0.1]` | Sec. 2.2, 3.2, App. A |
-| Optimizer của Controller | Adam `lr = 0.00035`, $T = 5.0, C = 2.5$ | Adam `lr = 0.00035`, $T = 5.0, C = 2.5$ | Sec. 3.1, 3.2 |
-| Trọng số Entropy / KL | Entropy `0.0001` | Entropy `0.1`; Macro KL `0.8` ($\rho = 0.4$) | Sec. 3.1, 3.2 |
-| Optimizer của $\omega$ | SGD `lr = 20.0`, clip `0.25`, $\ell_2 = 10^{-7}$ | Nesterov SGD, SGDR `0.05 → 0.001`, $\ell_2 = 10^{-4}$ | Sec. 3.1, 3.2 |
+| Optimizer của Controller | Adam `lr = 0.00035`, `T = 5.0, C = 2.5` | Adam `lr = 0.00035`, `T = 5.0, C = 2.5` | Sec. 3.1, 3.2 |
+| Trọng số Entropy / KL | Entropy `0.0001` | Entropy `0.1`; Macro KL `0.8` (`ρ = 0.4`) | Sec. 3.1, 3.2 |
+| Optimizer của `ω` | SGD `lr = 20.0`, clip `0.25`, `L2 = 1e-7` | Nesterov SGD, SGDR `0.05 → 0.001`, `L2 = 1e-4` | Sec. 3.1, 3.2 |
 | Chi phí search (1× GTX 1080Ti) | `150` epochs (~10 giờ) | `310` epochs (~7h Macro / ~11.5h Micro) | Sec. 3.1, 3.2, Table 2 |
 | Kết quả trên tập test | **55.8 PPL** (`24M` params) | Macro **3.87%** / Micro + CutOut **2.89%** (`4.6M`) | Table 1, Table 2 |
 
@@ -151,8 +173,8 @@ Mỗi notebook được xây dựng theo quy trình từ dưới lên (*bottom-u
 | 2 | [Lecture 2](../notebook/Lecture_2_ENAS_RNN_Cell_and_Highway_Connections.ipynb) | ENAS RNN Cell & Highway Connections | Sec. 2.1, 3.1, App. A | `src/rnn_cell.py` |
 | 3 | [Lecture 3](../notebook/Lecture_3_Autoregressive_LSTM_Controller.ipynb) | Autoregressive LSTM Controller (`T=5.0, C=2.5`) | Sec. 2.2, 3.1, 3.2 | `src/controller.py` |
 | 4 | [Lecture 4](../notebook/Lecture_4_REINFORCE_and_Moving_Average_Baseline.ipynb) | REINFORCE & Moving Average Baseline | Sec. 2.2, 3.1, 3.2 | `src/trainer.py` |
-| 5 | [Lecture 5](../notebook/Lecture_5_Alternating_Training_and_Deriving_Architectures.ipynb) | Vòng lặp xen kẽ 2 pha ($\omega$ vs $\theta$) & Rút trích kiến trúc | Sec. 2.2, Eq. 1 | `src/trainer.py` |
-| 6 | [Lecture 6](../notebook/Lecture_6_Macro_CNN_and_Stochastic_Skip_Connections.ipynb) | Macro CNN & Stochastic Skip Connections (`KL` $\rho=0.4$) | Sec. 2.3, 3.2, App. B | `src/cnn_macro.py` |
+| 5 | [Lecture 5](../notebook/Lecture_5_Alternating_Training_and_Deriving_Architectures.ipynb) | Vòng lặp xen kẽ 2 pha (`ω` vs `θ`) & Rút trích kiến trúc | Sec. 2.2, Eq. 1 | `src/trainer.py` |
+| 6 | [Lecture 6](../notebook/Lecture_6_Macro_CNN_and_Stochastic_Skip_Connections.ipynb) | Macro CNN & Stochastic Skip Connections (KL `ρ = 0.4`) | Sec. 2.3, 3.2, App. B | `src/cnn_macro.py` |
 | 7 | [Lecture 7](../notebook/Lecture_7_Micro_Search_Space_Conv_and_Reduction_Cell.ipynb) | Micro Search Space: Conv Cell & Reduction Cell | Sec. 2.4, App. B, Fig. 5 | `src/cnn_micro.py` |
 | 8 | [Lecture 8](../notebook/Lecture_8_Complete_ENAS_CNN_and_Cosine_LR.ipynb) | Lắp ráp Micro CNN 3 Blocks, Global Avg Pool & Cosine LR | Sec. 2.4, 3.2, Fig. 4 | `src/cnn_micro.py` |
 | 9 | [Lecture 9](../notebook/Lecture_9_Ablation_Study_and_ENAS_vs_SMASH.ipynb) | Ablation Study, Local Optima & Chứng minh ENAS vs. SMASH | Sec. 3.1–3.3, 4 | — |
@@ -163,19 +185,19 @@ Mỗi notebook được xây dựng theo quy trình từ dưới lên (*bottom-u
 ## Chi tiết các module mã nguồn (`src/`)
 
 - **[`src/rnn_cell.py`](../src/rnn_cell.py)**:
-  - `ENASRNNCell`: RNN cell dựa trên DAG $N$ nút chia sẻ trọng số với highway gates (`Eq. 2–5`), trung bình *loose ends*, và `BatchNorm1d` ổn định pha search.
+  - `ENASRNNCell`: RNN cell dựa trên DAG `N` nút chia sẻ trọng số với highway gates (`Eq. 2–5`), trung bình *loose ends*, và `BatchNorm1d` ổn định pha search.
   - `ENASLanguageModel`: Bọc `ENASRNNCell` kèm *Weight Tying* giữa word embedding & softmax (Mục 3.1) và khởi tạo uniform theo Appendix A.
 - **[`src/cnn_macro.py`](../src/cnn_macro.py)**:
   - `MacroENASLayer`: 6 phép toán chia sẻ theo thứ tự `ReLU → Conv → BN` + ổn định skip connection ngẫu nhiên bằng `1×1 Conv + BN + ReLU` (Appendix B).
-  - `ENASMacroNetwork`: Mạng Macro CNN $L$ tầng kèm các tầng pooling cố định, Global Average Pooling và He initialization.
+  - `ENASMacroNetwork`: Mạng Macro CNN `L` tầng kèm các tầng pooling cố định, Global Average Pooling và He initialization.
 - **[`src/cnn_micro.py`](../src/cnn_micro.py)**:
   - `DoubleSepConv` & `FactorizedReduce`: Separable convolution áp dụng 2 lần (Appendix B) và giảm chiều `stride = 2` không mất pixel.
-  - `ENASMicroCell` & `ENASMicroNetwork`: Normal/Reduction cells $B$ nút ghép qua 3 blocks (Figure 4) kèm Global Average Pooling và He initialization.
+  - `ENASMicroCell` & `ENASMicroNetwork`: Normal/Reduction cells `B` nút ghép qua 3 blocks (Figure 4) kèm Global Average Pooling và He initialization.
 - **[`src/controller.py`](../src/controller.py)**:
-  - `ENASRNNController`, `ENASMacroController` (có KL divergence theo $\rho = 0.4$) và `ENASMicroController` (sample Reduction Cell có điều kiện theo Normal Cell qua $2(B - 2)$ khối).
+  - `ENASRNNController`, `ENASMacroController` (có KL divergence theo `ρ = 0.4`) và `ENASMicroController` (sample Reduction Cell có điều kiện theo Normal Cell qua `2(B - 2)` khối).
 - **[`src/trainer.py`](../src/trainer.py)**:
   - `ControllerTrainer`: REINFORCE + EMA baseline + entropy bonus + KL sparsity penalty tùy chọn.
-  - `ENASSearcher`: Pha 1 (train $\omega$ với $M = 1$) xen kẽ Pha 2 (train $\theta$ trên validation minibatch) và hàm `derive_architecture`.
+  - `ENASSearcher`: Pha 1 (train `ω` với `M = 1`) xen kẽ Pha 2 (train `θ` trên validation minibatch) và hàm `derive_architecture`.
 - **[`src/train_demo.py`](../src/train_demo.py)**:
   - `run_rnn_enas_demo` & `run_micro_cnn_enas_demo`: Hai demo tự chạy trên CPU kiểm chứng đủ quy trình search → derive → re-train from scratch.
 

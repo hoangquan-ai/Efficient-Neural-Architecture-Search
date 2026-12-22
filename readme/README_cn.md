@@ -30,7 +30,7 @@
 **"Efficient Neural Architecture Search via Parameter Sharing"**（*ICML 2018*）直击标准神经网络架构搜索（NAS）的核心计算瓶颈——每采样一个子模型（*child model*）都要从头训练至收敛以评估准确率，随后丢弃全部训练权重。
 
 ### 为什么选择 ENAS？
-- **GPU 时长降低超过 1,000 倍：** 标准 NAS 往往需要 450–800 张 GPU 连续运行数天（32,400–500,000+ GPU 小时）。ENAS 将整个搜索空间表示为单个**有向无环图（DAG）超图**并强制所有子模型共享参数 $\omega$，仅需 **单张 Nvidia GTX 1080Ti GPU 且不到 16 小时**即可完成搜索。
+- **GPU 时长降低超过 1,000 倍：** 标准 NAS 往往需要 450–800 张 GPU 连续运行数天（32,400–500,000+ GPU 小时）。ENAS 将整个搜索空间表示为单个**有向无环图（DAG）超图**并强制所有子模型共享参数 `ω`，仅需 **单张 Nvidia GTX 1080Ti GPU 且不到 16 小时**即可完成搜索。
 - **跨领域与多搜索空间适用：** 同时支持用于语言建模的 **RNN Cell**（Penn Treebank）、搜索整网的 **Macro CNN**，以及搜索可复用卷积/降维单元的 **Micro CNN**（CIFAR-10）。
 - **出色的实验效果：**
   - **Penn Treebank：** 在约 10 小时内发现测试困惑度（Test PPL）为 **55.8** 的 RNN 单元（24M 参数），无需后处理即显著优于标准 NAS（62.4）。
@@ -65,33 +65,55 @@
 
 ### 核心公式实现
 
-1. **共享权重蒙特卡洛梯度估计（$M = 1$，第 2.2 节 Eq. 1）：**
-   $$\nabla_\omega \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\mathcal{L}(\mathbf{m}; \omega)] \approx \frac{1}{M}\sum_{i=1}^{M}\nabla_\omega \mathcal{L}(\mathbf{m}_i, \omega)$$
+**1. 共享权重蒙特卡洛梯度估计（`M = 1`，第 2.2 节 Eq. 1）：**
 
-2. **基于 REINFORCE 与滑动平均基线的控制器训练（第 2.2 节）：**
-   $$\nabla_\theta \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\tilde{\mathcal{R}}] = \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}\Big[(\tilde{\mathcal{R}} - b)\,\nabla_\theta \log \pi(\mathbf{m}; \theta)\Big]$$
+```math
+\nabla_{\omega} \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\mathcal{L}(\mathbf{m}; \omega)] \approx \frac{1}{M} \sum_{i=1}^{M} \nabla_{\omega} \mathcal{L}(\mathbf{m}_{i}, \omega)
+```
 
-3. **控制器 Logit Shaping（第 3.1 & 3.2 节）：**
-   $$\text{logits}_{\text{shaped}} = C \cdot \tanh\!\left(\frac{\text{logits}}{T}\right), \quad C = 2.5,\; T = 5.0$$
+**2. 基于 REINFORCE 与滑动平均基线的控制器训练（第 2.2 节）：**
 
-4. **RNN 单元高速连接（Highway Connections，附录 A Eq. 2–5）：**
-   $$\mathbf{c}_\ell^{(t)} = \text{sigmoid}\!\left(\mathbf{h}_{j_\ell}^{(t)} \cdot \mathbf{W}_{\ell, j_\ell}^{(\mathbf{c})}\right), \quad \mathbf{h}_\ell^{(t)} = \mathbf{c}_\ell^{(t)} \otimes f_\ell\!\left(\mathbf{h}_{j_\ell}^{(t)} \cdot \mathbf{W}_{\ell, j_\ell}^{(\mathbf{h})}\right) + \left(1 - \mathbf{c}_\ell^{(t)}\right) \otimes \mathbf{h}_{j_\ell}^{(t)}$$
+```math
+\nabla_{\theta} \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}[\tilde{\mathcal{R}}] = \mathbb{E}_{\mathbf{m} \sim \pi(\mathbf{m}; \theta)}\Big[(\tilde{\mathcal{R}} - b)\,\nabla_{\theta} \log \pi(\mathbf{m}; \theta)\Big]
+```
 
-5. **Macro CNN 跳跃连接稀疏性 KL 惩罚（第 3.2 节）：**
-   $$D_{\text{KL}}(p \,\|\, \rho) = p \ln\frac{p}{\rho} + (1 - p)\ln\frac{1 - p}{1 - \rho}, \quad \rho = 0.4,\; \lambda_{\text{KL}} = 0.8$$
+**3. 控制器 Logit Shaping（第 3.1 & 3.2 节）：**
 
-6. **带热重启的余弦退火学习率（SGDR，第 3.2 节）：**
-   $$\eta_t = l_{\min} + \frac{1}{2}(l_{\max} - l_{\min})\left(1 + \cos\!\left(\frac{\pi \cdot t}{T_i}\right)\right), \quad T_0 = 10,\; T_{\text{mul}} = 2 \;\; (\text{5 个周期} = 310\text{ epochs})$$
+```math
+\text{logits}_{\text{shaped}} = C \cdot \tanh\left(\frac{\text{logits}}{T}\right), \quad C = 2.5, \quad T = 5.0
+```
+
+**4. RNN 单元高速连接（Highway Connections，附录 A Eq. 2–5）：**
+
+```math
+\mathbf{c}_{\ell}^{(t)} = \text{sigmoid}\left(\mathbf{h}_{j_{\ell}}^{(t)} \cdot \mathbf{W}_{\ell, j_{\ell}}^{(\mathbf{c})}\right)
+```
+
+```math
+\mathbf{h}_{\ell}^{(t)} = \mathbf{c}_{\ell}^{(t)} \otimes f_{\ell}\left(\mathbf{h}_{j_{\ell}}^{(t)} \cdot \mathbf{W}_{\ell, j_{\ell}}^{(\mathbf{h})}\right) + \left(1 - \mathbf{c}_{\ell}^{(t)}\right) \otimes \mathbf{h}_{j_{\ell}}^{(t)}
+```
+
+**5. Macro CNN 跳跃连接稀疏性 KL 惩罚（第 3.2 节）：**
+
+```math
+D_{\text{KL}}(p \,\Vert\, \rho) = p \ln\frac{p}{\rho} + (1 - p)\ln\frac{1 - p}{1 - \rho}, \quad \rho = 0.4, \quad \lambda_{\text{KL}} = 0.8
+```
+
+**6. 带热重启的余弦退火学习率（SGDR，第 3.2 节）：**
+
+```math
+\eta_{t} = l_{\min} + \frac{1}{2}(l_{\max} - l_{\min})\left(1 + \cos\left(\frac{\pi \cdot t}{T_{i}}\right)\right), \quad T_{0} = 10, \quad T_{\text{mul}} = 2 \quad (5\text{ 个周期} = 310\text{ epochs})
+```
 
 ### 论文超参数与实验指标汇总
 
 | 超参数 / 实验结果 | Penn Treebank（RNN Cell） | CIFAR-10（Macro / Micro CNN） | 论文章节 |
 | :--- | :--- | :--- | :---: |
-| 搜索空间规模 | $N = 12$，4 种激活（$\approx 10^{15}$） | Macro $L = 12$（$1.6\times 10^{29}$）/ Micro $B = 7$（$1.3\times 10^{11}$） | Sec. 2.1, 2.3, 2.4 |
+| 搜索空间规模 | `N = 12`，4 种激活（≈ 10¹⁵） | Macro `L = 12`（1.6 × 10²⁹）/ Micro `B = 7`（1.3 × 10¹¹） | Sec. 2.1, 2.3, 2.4 |
 | 控制器 LSTM | `100` 隐藏单元，均匀初始化 `[-0.1, 0.1]` | `100` 隐藏单元，均匀初始化 `[-0.1, 0.1]` | Sec. 2.2, 3.2, App. A |
-| 控制器优化器 | Adam `lr = 0.00035`， $T = 5.0, C = 2.5$ | Adam `lr = 0.00035`， $T = 5.0, C = 2.5$ | Sec. 3.1, 3.2 |
-| 熵奖励 / KL 权重 | Entropy `0.0001` | Entropy `0.1`；Macro KL `0.8`（$\rho = 0.4$） | Sec. 3.1, 3.2 |
-| 共享参数 $\omega$ 优化器 | SGD `lr = 20.0`，梯度裁剪 `0.25`，$\ell_2 = 10^{-7}$ | Nesterov SGD，SGDR `0.05 → 0.001`，$\ell_2 = 10^{-4}$ | Sec. 3.1, 3.2 |
+| 控制器优化器 | Adam `lr = 0.00035`，`T = 5.0, C = 2.5` | Adam `lr = 0.00035`，`T = 5.0, C = 2.5` | Sec. 3.1, 3.2 |
+| 熵奖励 / KL 权重 | Entropy `0.0001` | Entropy `0.1`；Macro KL `0.8`（`ρ = 0.4`） | Sec. 3.1, 3.2 |
+| 共享参数 `ω` 优化器 | SGD `lr = 20.0`，梯度裁剪 `0.25`，`L2 = 1e-7` | Nesterov SGD，SGDR `0.05 → 0.001`，`L2 = 1e-4` | Sec. 3.1, 3.2 |
 | 搜索成本（1× GTX 1080Ti） | `150` epochs（约 10 小时） | `310` epochs（Macro 约 7h / Micro 约 11.5h） | Sec. 3.1, 3.2, Table 2 |
 | 论文报告测试指标 | **55.8 PPL**（`24M` 参数） | Macro **3.87%** / Micro + CutOut **2.89%**（`4.6M`） | Table 1, Table 2 |
 
@@ -151,8 +173,8 @@ Efficient-Neural-Architecture-Search/
 | 2 | [Lecture 2](../notebook/Lecture_2_ENAS_RNN_Cell_and_Highway_Connections.ipynb) | ENAS RNN 单元与高速连接（Highway Connections） | Sec. 2.1, 3.1, App. A | `src/rnn_cell.py` |
 | 3 | [Lecture 3](../notebook/Lecture_3_Autoregressive_LSTM_Controller.ipynb) | 自回归 LSTM 控制器（`T=5.0, C=2.5`） | Sec. 2.2, 3.1, 3.2 | `src/controller.py` |
 | 4 | [Lecture 4](../notebook/Lecture_4_REINFORCE_and_Moving_Average_Baseline.ipynb) | REINFORCE 与滑动平均基线 | Sec. 2.2, 3.1, 3.2 | `src/trainer.py` |
-| 5 | [Lecture 5](../notebook/Lecture_5_Alternating_Training_and_Deriving_Architectures.ipynb) | 两阶段交替训练（$\omega$ 与 $\theta$）及架构导出 | Sec. 2.2, Eq. 1 | `src/trainer.py` |
-| 6 | [Lecture 6](../notebook/Lecture_6_Macro_CNN_and_Stochastic_Skip_Connections.ipynb) | Macro CNN 与随机跳跃连接（`KL` $\rho=0.4$） | Sec. 2.3, 3.2, App. B | `src/cnn_macro.py` |
+| 5 | [Lecture 5](../notebook/Lecture_5_Alternating_Training_and_Deriving_Architectures.ipynb) | 两阶段交替训练（`ω` 与 `θ`）及架构导出 | Sec. 2.2, Eq. 1 | `src/trainer.py` |
+| 6 | [Lecture 6](../notebook/Lecture_6_Macro_CNN_and_Stochastic_Skip_Connections.ipynb) | Macro CNN 与随机跳跃连接（KL `ρ = 0.4`） | Sec. 2.3, 3.2, App. B | `src/cnn_macro.py` |
 | 7 | [Lecture 7](../notebook/Lecture_7_Micro_Search_Space_Conv_and_Reduction_Cell.ipynb) | Micro 搜索空间：卷积单元与降维单元 | Sec. 2.4, App. B, Fig. 5 | `src/cnn_micro.py` |
 | 8 | [Lecture 8](../notebook/Lecture_8_Complete_ENAS_CNN_and_Cosine_LR.ipynb) | 完整三阶段 Micro CNN、全局平均池化与余弦退火 | Sec. 2.4, 3.2, Fig. 4 | `src/cnn_micro.py` |
 | 9 | [Lecture 9](../notebook/Lecture_9_Ablation_Study_and_ENAS_vs_SMASH.ipynb) | 消融实验、局部最优与 ENAS vs. SMASH 低秩瓶颈证明 | Sec. 3.1–3.3, 4 | — |
@@ -163,19 +185,19 @@ Efficient-Neural-Architecture-Search/
 ## 源码模块说明（`src/`）
 
 - **[`src/rnn_cell.py`](../src/rnn_cell.py)**：
-  - `ENASRNNCell`：共享权重的 $N$ 节点 DAG 循环单元，包含高速门控（`Eq. 2–5`）、自由端均值输出与可选的搜索期 `BatchNorm1d`。
+  - `ENASRNNCell`：共享权重的 `N` 节点 DAG 循环单元，包含高速门控（`Eq. 2–5`）、自由端均值输出与可选的搜索期 `BatchNorm1d`。
   - `ENASLanguageModel`：封装 `ENASRNNCell`，支持词嵌入与输出层权重绑定（Weight Tying，第 3.1 节）及附录 A 均匀初始化。
 - **[`src/cnn_macro.py`](../src/cnn_macro.py)**：
   - `MacroENASLayer`：6 种共享算子（`ReLU → Conv → BN` 顺序）及基于 `1×1 Conv + BN + ReLU` 的随机跳跃连接稳定机制（附录 B）。
-  - `ENASMacroNetwork`：完整 $L$ 层 Macro CNN，包含固定池化阶段、全局平均池化与 He 初始化。
+  - `ENASMacroNetwork`：完整 `L` 层 Macro CNN，包含固定池化阶段、全局平均池化与 He 初始化。
 - **[`src/cnn_micro.py`](../src/cnn_micro.py)**：
   - `DoubleSepConv` 与 `FactorizedReduce`：双重深度可分离卷积（附录 B）及步长为 2 的分解降维模块。
-  - `ENASMicroCell` 与 `ENASMicroNetwork`：3 阶段堆叠的 $B$ 节点卷积/降维单元网络（Figure 4），含全局平均池化与 He 初始化。
+  - `ENASMicroCell` 与 `ENASMicroNetwork`：3 阶段堆叠的 `B` 节点卷积/降维单元网络（Figure 4），含全局平均池化与 He 初始化。
 - **[`src/controller.py`](../src/controller.py)**：
-  - `ENASRNNController`、`ENASMacroController`（含针对 $\rho = 0.4$ 的 KL 稀疏性项）及 `ENASMicroController`（经 $2(B - 2)$ 步条件采样卷积与降维单元）。
+  - `ENASRNNController`、`ENASMacroController`（含针对 `ρ = 0.4` 的 KL 稀疏性项）及 `ENASMicroController`（经 `2(B - 2)` 步条件采样卷积与降维单元）。
 - **[`src/trainer.py`](../src/trainer.py)**：
   - `ControllerTrainer`：REINFORCE + 指数滑动平均基线 + 熵奖励 + 可选 KL 稀疏惩罚。
-  - `ENASSearcher`：交替执行阶段 1（$M = 1$ 训练 $\omega$）与阶段 2（在验证集小批次上训练 $\theta$），以及 `derive_architecture`。
+  - `ENASSearcher`：交替执行阶段 1（`M = 1` 训练 `ω`）与阶段 2（在验证集小批次上训练 `θ`），以及 `derive_architecture`。
 - **[`src/train_demo.py`](../src/train_demo.py)**：
   - `run_rnn_enas_demo` 与 `run_micro_cnn_enas_demo`：可在 CPU 上快速运行的端到端演示，覆盖搜索、架构导出与从头重训。
 
